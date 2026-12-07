@@ -1,0 +1,9 @@
+# Secrets and machine-local state
+creds.json
+*.bak
+*.pem
+*.key
+
+# Editor / OS
+*~
+.DS_Store

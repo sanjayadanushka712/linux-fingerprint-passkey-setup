@@ -75,10 +75,11 @@ SUBSYSTEM=="spidev", ATTRS{modalias}=="acpi:ELAN7001:", MODE="0660", GROUP="inpu
 ```
 
 ```bash
-sudo install -Dm0644 /dev/stdin /etc/udev/rules.d/99-elan-fingerprint.rules <<'EOF'
+sudo tee /etc/udev/rules.d/99-elan-fingerprint.rules >/dev/null <<'EOF'
 SUBSYSTEM=="spi", ATTRS{modalias}=="acpi:ELAN7001:", ENV{DRIVER_OVERRIDE}="spidev"
 SUBSYSTEM=="spidev", ATTRS{modalias}=="acpi:ELAN7001:", MODE="0660", GROUP="input"
 EOF
+sudo chmod 0644 /etc/udev/rules.d/99-elan-fingerprint.rules
 sudo udevadm control --reload-rules
 sudo udevadm trigger --subsystem-match=spi
 ```
@@ -137,7 +138,8 @@ password is skipped. If the sensor fails/times out, PAM falls through to the
 password — so it can never lock you out.
 
 ```bash
-sudo cp -a /etc/pam.d/sddm /var/backups/sddm.pam.$(date +%Y%m%d)
+sudo install -d /var/backups
+sudo cp -a /etc/pam.d/sddm "/var/backups/sddm.pam.$(date +%Y%m%d)"
 sudo sed -i '0,/^auth/s//auth       sufficient pam_fprintd.so\n&/' /etc/pam.d/sddm
 ```
 

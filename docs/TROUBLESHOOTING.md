@@ -99,19 +99,37 @@ a match cannot short-circuit the password check.
 
 ---
 
-### Login asks for a password even with a good finger
+### Typing a password takes ~30 seconds at the login screen
 
-Confirm the enrolled finger and PAM:
+**This is not a bug — it is how PAM works.** SDDM runs one serialised PAM stack.
+`pam_fprintd.so` is first, so it scans for a finger until it times out before PAM
+ever reaches `pam_unix` (the password check). The module's default timeout is
+**30 seconds**, so a typed password appears to wait.
 
-```bash
-fprintd-list "$USER"
-grep -n pam_fprintd /etc/pam.d/sddm
-sudo systemctl restart fprintd
+`pam_fprintd(8)` is explicit about the limitation:
+
+> The PAM stack is by design a serialised authentication, so it is not possible
+> for pam_fprintd to allow authentication through passwords and fingerprints at
+> the same time. It is up to the application using the PAM services to implement
+> separate PAM processes and run separate authentication stacks separately.
+
+**Fix:** cap the scan wait. Edit `/etc/pam.d/sddm`:
+
+```pam
+auth       sufficient pam_fprintd.so timeout=4 max-tries=1
 ```
 
-Also check you are not typing a password first — if you type and press Enter,
-PAM may consume the password conversation before the finger step depending on
-order. With the recommended order, the finger is tried first.
+- `timeout=4` — give up after 4 s and fall through to the password.
+- `max-tries=1` — one scan attempt, no 3× retry loop.
+
+The password typed during those 4 s is still used automatically when PAM reaches
+`pam_unix`; you do not need to retype it. Re-run
+`sudo ./scripts/configure-desktop.sh` to apply, or set
+`FPRINTD_TIMEOUT=2` for an even shorter wait.
+
+True **parallel** password + fingerprint needs two PAM processes. Plasma's lock
+screen does this; SDDM 0.21 does not. GDM is the common display manager that
+does. With SDDM, a short timeout is the practical fix.
 
 ---
 
@@ -215,6 +233,33 @@ systemctl is-active fprintd
 fprintd-list "$USER"
 journalctl -b --no-pager | grep -iE 'fprintd|kscreenlocker|pam'
 ```
+
+---
+
+### Typing the password at the lock screen seems to wait
+
+Unlike SDDM, Plasma's greeter really does start both stacks at once:
+`PamAuthenticators::startAuthenticating()` calls `tryUnlock()` on the Regular
+(password) authenticator **and** on the implicit fingerprint authenticator. So
+the password is authenticated by its own PAM worker and does not wait for the
+fingerprint scan.
+
+If it still waits:
+
+1. Confirm the password stack has no fingerprint module:
+   ```bash
+   grep -n pam_fprintd /etc/pam.d/kde /usr/lib/pam.d/kde
+   ```
+   The vendor `/usr/lib/pam.d/kde` should not contain it; if a custom
+   `/etc/pam.d/kde` does, strip it (see above).
+2. Check the journal for a **fail delay** after a failed fingerprint attempt:
+   ```bash
+   journalctl -b --no-pager | grep -iE 'loginFailedDelay|pam_fprintd|kscreenlocker'
+   ```
+   KDE delays the *next* attempt after a failure; that delay is expected.
+3. Do a single measurement: lock, wait 2 s, type the password immediately, and
+   note whether it unlocks before the fingerprint worker prints its 30 s result.
+   If it does, password and fingerprint are running in parallel as intended.
 
 ---
 

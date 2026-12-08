@@ -76,6 +76,11 @@ fi
 head_ "Boot login (SDDM)"
 if grep -q 'pam_fprintd\.so' /etc/pam.d/sddm 2>/dev/null; then
   ok "pam_fprintd present in /etc/pam.d/sddm"
+  if grep -qE 'pam_fprintd\.so.*timeout=[0-9]+' /etc/pam.d/sddm; then
+    ok "fingerprint scan capped ($(grep -oE 'timeout=[0-9]+|max-tries=[0-9-]+' /etc/pam.d/sddm | paste -sd' ' -))"
+  else
+    warn "no timeout= on pam_fprintd; a typed password can wait the 30s default"
+  fi
 else
   bad "pam_fprintd missing from /etc/pam.d/sddm"
 fi

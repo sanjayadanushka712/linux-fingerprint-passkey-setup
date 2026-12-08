@@ -40,13 +40,13 @@ backup() {
   cp -a "$src" "$dest"
 }
 
-# Insert "auth sufficient pam_fprintd.so" before the first auth line.
+# Insert "auth sufficient pam_fprintd.so <opts>" before the first auth line.
 insert_fprintd_before_auth() {
-  local file="$1" tmp
+  local file="$1" line="$2" tmp
   tmp="$(mktemp)"
-  awk '
+  awk -v line="$line" '
     !done && /^[[:space:]]*auth[[:space:]]/ {
-      print "auth       sufficient pam_fprintd.so"
+      print line
       done = 1
     }
     { print }
@@ -55,16 +55,24 @@ insert_fprintd_before_auth() {
   rm -f "$tmp"
 }
 
+# SDDM runs a single serialised PAM stack, so pam_fprintd blocks the password
+# prompt until it times out. Keep the wait short (default 30s is far too long).
+FPRINTD_TIMEOUT="${FPRINTD_TIMEOUT:-4}"
+FPRINTD_MAX_TRIES="${FPRINTD_MAX_TRIES:-1}"
+FPRINTD_SDDM_LINE="auth       sufficient pam_fprintd.so timeout=$FPRINTD_TIMEOUT max-tries=$FPRINTD_MAX_TRIES"
+
 echo "==> Boot login (SDDM)"
 SDDM_PAM="/etc/pam.d/sddm"
 if [[ ! -f "$SDDM_PAM" ]]; then
   warn "$SDDM_PAM not found; is SDDM installed?"
 elif grep -q 'pam_fprintd\.so' "$SDDM_PAM"; then
-  info "pam_fprintd already present in $SDDM_PAM"
+  backup "$SDDM_PAM"
+  sed -i "s|^\(auth[[:space:]]\+sufficient[[:space:]]\+pam_fprintd\.so\).*$|\1 timeout=$FPRINTD_TIMEOUT max-tries=$FPRINTD_MAX_TRIES|" "$SDDM_PAM"
+  info "pam_fprintd in $SDDM_PAM limited to ${FPRINTD_TIMEOUT}s / ${FPRINTD_MAX_TRIES} try"
 else
   backup "$SDDM_PAM"
-  insert_fprintd_before_auth "$SDDM_PAM"
-  info "added pam_fprintd to $SDDM_PAM"
+  insert_fprintd_before_auth "$SDDM_PAM" "$FPRINTD_SDDM_LINE"
+  info "added pam_fprintd to $SDDM_PAM (${FPRINTD_TIMEOUT}s timeout)"
 fi
 
 echo "==> KDE lock screen (kscreenlocker)"
@@ -88,7 +96,7 @@ if [[ -f "$KDE_FP" ]]; then
     info "$KDE_FP already calls pam_fprintd"
   else
     backup "$KDE_FP"
-    insert_fprintd_before_auth "$KDE_FP"
+    insert_fprintd_before_auth "$KDE_FP" "auth       sufficient pam_fprintd.so"
     info "added pam_fprintd to $KDE_FP"
   fi
 elif [[ -f "$VENDOR_FP" ]]; then

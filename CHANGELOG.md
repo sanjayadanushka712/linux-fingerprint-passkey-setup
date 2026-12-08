@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-08 — SDDM password wait
+
+- Capped `pam_fprintd` in `/etc/pam.d/sddm` to `timeout=4 max-tries=1`. SDDM
+  runs a single serialised PAM stack, so the default 30-second fingerprint
+  timeout made a typed password appear to hang. The password is still applied
+  after the short timeout; no retyping needed.
+- Documented the serial limitation in `docs/SETUP.md` and
+  `docs/TROUBLESHOOTING.md`; `scripts/configure-desktop.sh` now applies and
+  refreshes the timeout options (configurable with `FPRINTD_TIMEOUT` /
+  `FPRINTD_MAX_TRIES`).
+
 ## 2026-12-07 — initial working setup
 
 Reference machine: ASUS VivoBook X512JP, Arch Linux, KDE Plasma 6.8.3,

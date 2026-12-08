@@ -128,7 +128,7 @@ top of the auth stack:
 
 ```pam
 #%PAM-1.0
-auth       sufficient pam_fprintd.so
+auth       sufficient pam_fprintd.so timeout=4 max-tries=1
 auth        include     system-login
 # ... rest unchanged
 ```
@@ -137,14 +137,36 @@ auth        include     system-login
 password is skipped. If the sensor fails/times out, PAM falls through to the
 password — so it can never lock you out.
 
+**Why the timeout options matter.** PAM is a *serialised* stack. While
+`pam_fprintd.so` waits for a finger, the password module has not run yet, so a
+typed password appears to "wait". The module's default timeout is **30
+seconds**; `timeout=4 max-tries=1` caps that wait at 4 seconds and stops after
+one scan attempt. The password you typed during those 4 seconds is still used as
+soon as PAM reaches `pam_unix` — you do not have to retype it.
+
 ```bash
 sudo install -d /var/backups
 sudo cp -a /etc/pam.d/sddm "/var/backups/sddm.pam.$(date +%Y%m%d)"
-sudo sed -i '0,/^auth/s//auth       sufficient pam_fprintd.so\n&/' /etc/pam.d/sddm
+sudo sed -i '0,/^auth/s//auth       sufficient pam_fprintd.so timeout=4 max-tries=1\n&/' /etc/pam.d/sddm
 ```
 
 > The `sed` above inserts before the first `auth` line. The helper script
-> `scripts/configure-desktop.sh` does this safely and idempotently.
+> `scripts/configure-desktop.sh` does this safely and idempotently, and updates
+> an existing line if it lacks the timeout. Override the timeout with
+> `FPRINTD_TIMEOUT=2` / `FPRINTD_MAX_TRIES=1` in the environment.
+
+**Important:** fingerprint and password cannot run *simultaneously* in one PAM
+stack. `pam_fprintd(8)` says so explicitly:
+
+> The PAM stack is by design a serialised authentication, so it is not possible
+> for pam_fprintd to allow authentication through passwords and fingerprints at
+> the same time. It is up to the application using the PAM services to implement
+> separate PAM processes and run separate authentication stacks separately.
+
+SDDM uses a single stack (`sddm`), so the short timeout is the best it can do.
+The KDE lock screen runs two stacks in parallel (see B.2), so it does not have
+this limitation. A display manager that forks separate PAM workers (GDM does)
+is the only way to get true zero-wait parallel auth with PAM.
 
 **How to use it on this laptop:** the McSur-dark SDDM theme hides the login
 arrow until you type something. Leave the password field **empty** and press
@@ -345,7 +367,7 @@ Files changed or created on the reference machine.
 | `/opt/elanspi-press/lib/libfprint-2.so.2.0.0` | patched libfprint | AUR pkg |
 | `/usr/lib/systemd/system/fprintd.service.d/90-elanspi-press.conf` | point fprintd at patched lib | AUR pkg |
 | `/etc/udev/rules.d/99-elan-fingerprint.rules` | bind ELAN7001 to spidev, group input | no |
-| `/etc/pam.d/sddm` | `auth sufficient pam_fprintd.so` | yes (modified) |
+| `/etc/pam.d/sddm` | `auth sufficient pam_fprintd.so timeout=4 max-tries=1` | yes (modified) |
 | `/etc/pam.d/kde` | password-only Regular stack (no fprintd) | no |
 | `/etc/pam.d/kde-fingerprint` | fingerprint stack with pam_fprintd | no |
 | `~/.config/kscreenlockerrc` | `LockOnResume=true` | user |
@@ -388,6 +410,11 @@ grep -l 'HID_NAME=linux-id' /sys/class/hidraw/hidraw*/device/uevent
 
 - Only `right-index-finger` was enrolled. Press the same finger, flat and firm,
   for 1–2 s.
+- **SDDM authenticates serially.** `pam_fprintd` runs before `pam_unix`, so a
+  typed password waits up to the configured timeout (4 s here, not the 30 s
+  default) before the password check runs. True parallel password+fingerprint
+  needs a display manager with separate PAM workers (GDM); the KDE lock screen
+  already does this.
 - The ELAN sensor is not a wakeup source; it cannot wake the laptop from S3.
 - `linux-id`'s token is a **software** authenticator backed by the TPM. It is
   not a hardware security key: malware running as your user while the service is

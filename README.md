@@ -46,6 +46,11 @@ The sensor is an **area/press** sensor. Stock `libfprint` models it as a
 | Chrome passkeys / WebAuthn | `linux-id` virtual FIDO2 token → `fprintd` |
 | No distro packages replaced | patched lib lives in `/opt/elanspi-press` |
 
+> **SDDM tip:** PAM is serial, so the fingerprint module is tried before the
+> password. This setup caps the scan at 4 s (`timeout=4 max-tries=1`) so typing
+> a password falls through quickly instead of waiting 30 s. The KDE lock screen
+> runs the password and fingerprint stacks in parallel and has no such wait.
+
 ---
 
 ## Two independent layers
